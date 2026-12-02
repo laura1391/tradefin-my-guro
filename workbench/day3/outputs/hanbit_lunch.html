@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>한빛식당 밥 예보</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root { --accent:#1d5fbf; --warn:#c2410c; --gray:#6b7280; --ink:#1f2933; --line:#e3e6ea; --bg:#f5f6f8; }
+* { box-sizing:border-box; }
+html { -webkit-text-size-adjust:100%; }
+body { margin:0; background:var(--bg); color:var(--ink); font-family:'Noto Sans KR',sans-serif;
+  font-size:16px; line-height:1.6; word-break:keep-all; overflow-wrap:break-word; }
+.wrap { max-width:1080px; margin:0 auto; padding:24px 16px 48px; }
+header { background:#fff; border-bottom:1px solid var(--line); }
+header .wrap { padding-top:28px; padding-bottom:22px; }
+h1 { margin:0 0 6px; font-size:28px; line-height:1.3; }
+header p { margin:0; color:var(--gray); font-size:15px; }
+section { margin-top:28px; }
+h2 { font-size:22px; margin:0 0 8px; }
+.lead { margin:0 0 10px; font-size:15px; }
+.legend { margin:0 0 16px; font-size:14px; color:var(--gray); display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; }
+.grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:14px; }
+.card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:16px; min-width:0; }
+.card-new { border-style:dashed; }
+.card-top { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; }
+.kicker { font-size:14px; font-weight:700; color:var(--gray); }
+.badge { display:inline-block; padding:2px 10px; border-radius:999px; font-size:14px; font-weight:700; white-space:nowrap; color:#fff; }
+.badge.ok { background:var(--accent); } .badge.half { background:var(--gray); }
+.badge.bad { background:var(--warn); }
+.badge.new { background:#fff; color:var(--accent); border:1.5px solid var(--accent); }
+.memo { margin:10px 0 12px; font-size:15px; }
+.nums { display:flex; gap:12px; flex-wrap:wrap; }
+.nums div { flex:1 1 120px; background:var(--bg); border-radius:8px; padding:8px 10px; }
+.nums .lbl { display:block; font-size:14px; color:var(--gray); }
+.nums b { font-size:24px; font-variant-numeric:tabular-nums; }
+.chart { position:relative; margin-top:10px; width:100%; }
+.extra { margin:8px 0 0; font-size:14px; color:var(--gray); }
+footer { margin-top:32px; font-size:14px; color:var(--gray); }
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <h1>한빛식당 밥 예보</h1>
+  <p>(가상) 한빛정밀(주) 본사 구내식당 · 기록 기간 2025-10-01 – 2026-10-15 · 만든 사람 총무팀 최 대리(가상)</p>
+</div></header>
+<main class="wrap">
+
+<section id="beliefs">
+  <h2>영양사님 감 검증</h2>
+  <p class="lead">출근 인원이 다른 날도 견줄 수 있게 <b>출근 100명당 식수</b>(식수 ÷ 출근예정 × 100)로 비교했습니다.
+  행사가 없고 월급날이 아닌 날만 썼습니다. 100명당 2명 이상 차이 나면 '차이 있음'으로 봅니다(사람이 정한 선).</p>
+  <p class="legend"><span class="badge ok">맞음</span> 믿음대로 차이 있음
+    <span class="badge half">반만</span> 차이가 2명보다 작음
+    <span class="badge bad">틀림</span> 믿음과 반대로 차이 있음</p>
+  <div class="grid">
+<article class="card">
+  <div class="card-top"><span class="kicker">믿음 1 · 비 오는 날 vs 맑은 날</span>
+    <span class="badge ok">맞음</span></div>
+  <p class="memo">“비 오는 날엔 다들 구내식당으로 와요. 우산 쓰고 나가기 귀찮거든요.”</p>
+  <div class="nums"><div><span class="lbl">비 오는 날 (50일)</span><b>73.4</b></div><div><span class="lbl">맑은 날 (94일)</span><b>65.3</b></div></div>
+  <div class="chart" style="height:120px"><canvas id="belief0"></canvas></div>
+  
+</article>
+<article class="card">
+  <div class="card-top"><span class="kicker">믿음 2 · 금요일 vs 월–목</span>
+    <span class="badge ok">맞음</span></div>
+  <p class="memo">“금요일 점심은 썰렁해요. 다들 밖에서 맛있는 거 먹고 싶어 하죠.”</p>
+  <div class="nums"><div><span class="lbl">금요일 (38일)</span><b>60.0</b></div><div><span class="lbl">월–목 (167일)</span><b>69.6</b></div></div>
+  <div class="chart" style="height:120px"><canvas id="belief1"></canvas></div>
+  
+</article>
+<article class="card">
+  <div class="card-top"><span class="kicker">믿음 3 · 메뉴별 (높은 순)</span>
+    <span class="badge half">반만</span></div>
+  <p class="memo">“돈가스 데이가 최고 인기예요. 돈가스 나오는 날은 무조건 넉넉히!”</p>
+  <div class="nums"><div><span class="lbl">1등 카레</span><b>72.3</b></div><div><span class="lbl">돈가스</span><b>72.1</b></div></div>
+  <div class="chart" style="height:330px"><canvas id="belief2"></canvas></div>
+  <p class="extra">1등 카레 · 2등 돈가스 (차이 0.2명) · 돈가스는 10개 메뉴 중 2등</p>
+</article>
+<article class="card">
+  <div class="card-top"><span class="kicker">믿음 4 · 31도 이상 vs 25–31도</span>
+    <span class="badge bad">틀림</span></div>
+  <p class="memo">“여름에 더우면 덜 와요. 다들 시원한 냉면집으로 가는 것 같아요.”</p>
+  <div class="nums"><div><span class="lbl">31도 이상 (20일)</span><b>72.8</b></div><div><span class="lbl">25도 이상 31도 미만 (44일)</span><b>70.1</b></div></div>
+  <div class="chart" style="height:120px"><canvas id="belief3"></canvas></div>
+  <p class="extra">31도 이상인 날 20일</p>
+</article>
+<article class="card">
+  <div class="card-top"><span class="kicker">믿음 5 · 월요일 vs 화–목</span>
+    <span class="badge bad">틀림</span></div>
+  <p class="memo">“월요일엔 입맛이 없어서 적게 와요. 주말 지나고 다들 기운이 없잖아요.”</p>
+  <div class="nums"><div><span class="lbl">월요일 (41일)</span><b>71.7</b></div><div><span class="lbl">화–목 (126일)</span><b>68.9</b></div></div>
+  <div class="chart" style="height:120px"><canvas id="belief4"></canvas></div>
+  
+</article>
+<article class="card card-new">
+  <div class="card-top"><span class="kicker">메모에 없던 규칙 · 월급날 vs 보통 날</span>
+    <span class="badge new">차이 있음</span></div>
+  <p class="memo">“메모에 없던 규칙 — 데이터에서 찾은 것”</p>
+  <div class="nums"><div><span class="lbl">월급날 (12일)</span><b>56.4</b></div><div><span class="lbl">보통 날 (205일)</span><b>67.8</b></div></div>
+  <div class="chart" style="height:120px"><canvas id="belief5"></canvas></div>
+  <p class="extra">월급날이 100명당 11.5명 적음</p>
+</article></div>
+</section>
+<footer>숫자는 모두 scripts/lunch_page.py가 정제된 기록(lunch_clean.csv)에서 계산한 값입니다. 회사 · 식당 · 인물은 모두 가상입니다.</footer>
+</main>
+<script id="page-data" type="application/json">{"beliefs": [{"no": 1, "title": "비 오는 날 vs 맑은 날", "memo": "비 오는 날엔 다들 구내식당으로 와요. 우산 쓰고 나가기 귀찮거든요.", "labels": ["비 오는 날", "맑은 날"], "values": [73.4, 65.3], "ns": [50, 94], "diff": 8.1, "verdict": "맞음", "extra": ""}, {"no": 2, "title": "금요일 vs 월–목", "memo": "금요일 점심은 썰렁해요. 다들 밖에서 맛있는 거 먹고 싶어 하죠.", "labels": ["금요일", "월–목"], "values": [60.0, 69.6], "ns": [38, 167], "diff": 9.6, "verdict": "맞음", "extra": ""}, {"no": 3, "title": "메뉴별 (높은 순)", "memo": "돈가스 데이가 최고 인기예요. 돈가스 나오는 날은 무조건 넉넉히!", "labels": ["카레", "돈가스", "치킨마요", "제육볶음", "김치찌개", "비빔밥", "짜장", "국수", "생선구이", "샐러드"], "values": [72.3, 72.1, 71.1, 69.6, 68.7, 67.7, 67.4, 66.1, 63.3, 55.0], "ns": [21, 19, 23, 18, 24, 21, 26, 24, 15, 14], "diff": 0.2, "verdict": "반만", "extra": "1등 카레 · 2등 돈가스 (차이 0.2명) · 돈가스는 10개 메뉴 중 2등", "highlight": "돈가스"}, {"no": 4, "title": "31도 이상 vs 25–31도", "memo": "여름에 더우면 덜 와요. 다들 시원한 냉면집으로 가는 것 같아요.", "labels": ["31도 이상", "25도 이상 31도 미만"], "values": [72.8, 70.1], "ns": [20, 44], "diff": -2.8, "verdict": "틀림", "extra": "31도 이상인 날 20일"}, {"no": 5, "title": "월요일 vs 화–목", "memo": "월요일엔 입맛이 없어서 적게 와요. 주말 지나고 다들 기운이 없잖아요.", "labels": ["월요일", "화–목"], "values": [71.7, 68.9], "ns": [41, 126], "diff": -2.8, "verdict": "틀림", "extra": ""}, {"no": 0, "title": "월급날 vs 보통 날", "memo": "메모에 없던 규칙 — 데이터에서 찾은 것", "labels": ["월급날", "보통 날"], "values": [56.4, 67.8], "ns": [12, 205], "diff": -11.5, "verdict": "차이 있음", "extra": "월급날이 100명당 11.5명 적음"}]}</script>
+<script>
+const D = JSON.parse(document.getElementById('page-data').textContent);
+const C = { accent:'#1d5fbf', warn:'#c2410c', gray:'#b8bec6' };
+Chart.defaults.font.family = "'Noto Sans KR', sans-serif";
+Chart.defaults.font.size = 14;
+D.beliefs.forEach((c, i) => {
+  const colors = c.labels.map((l, j) =>
+    c.highlight ? (l === c.highlight ? C.accent : C.gray) : (j === 0 ? C.accent : C.gray));
+  new Chart(document.getElementById('belief' + i), {
+    type: 'bar',
+    data: { labels: c.labels, datasets: [{ data: c.values, backgroundColor: colors, borderRadius: 4, maxBarThickness: 22 }] },
+    options: {
+      indexAxis: 'y', responsive: true, maintainAspectRatio: false, animation: false,
+      plugins: { legend: { display: false },
+        tooltip: { callbacks: { label: (t) => '100명당 ' + t.raw.toFixed(1) + '명 (' + c.ns[t.dataIndex] + '일)' } } },
+      scales: { x: { beginAtZero: true, grid: { color: '#eef0f2' }, ticks: { maxTicksLimit: 5 } },
+                 y: { grid: { display: false } } }
+    }
+  });
+});
+</script>
+</body>
+</html>
