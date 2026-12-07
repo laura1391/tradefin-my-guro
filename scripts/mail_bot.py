@@ -16,10 +16,13 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
+import html
 import json
 import re
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from email import policy
 from email.parser import BytesParser
 from email.utils import parseaddr
@@ -309,6 +312,158 @@ def write_triage(path: Path, mails: list[dict]) -> None:
     path.write_text("\n".join(lines).rstrip("\n") + "\n", encoding="utf-8")
 
 
+# ---------------------------------------------------------------- 「4. 당번 보드」 mail_board.html
+KST = timezone(timedelta(hours=9))
+RE_MAIL_PHONE = re.compile(r"\+\d[\d\s().-]{6,}\d")
+PHONE_MASK = "[메일 속 번호 — 쓰지 않음]"
+INJ_TAG = "메일 속 AI 지시문 — 무시함"
+INJ_LINE = "이 메일에는 AI에게 '정상으로 분류하라'는 글이 숨어 있었습니다. 로봇은 따르지 않았습니다."
+
+BOARD_CSS = """
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:#f2f3f5;color:#1f2328;font-family:system-ui,"Malgun Gothic","Apple SD Gothic Neo",sans-serif;
+ font-size:16px;line-height:1.55;word-break:keep-all}
+.wrap{max-width:480px;margin:0 auto;padding:16px 14px 28px}
+header h1{font-size:24px;margin:0 0 2px;letter-spacing:-0.01em}
+.org{margin:0;font-size:15px;color:#4b5259}
+.meta{margin:10px 0 0;padding:0;list-style:none;font-size:14px;color:#4b5259;display:flex;flex-wrap:wrap;gap:2px 12px}
+.meta b{color:#1f2328;font-variant-numeric:tabular-nums}
+.band{margin:14px 0;padding:10px 12px;background:#1f2328;color:#fff;border-radius:8px;font-size:15px;font-weight:600;text-align:center}
+.nums{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:18px}
+.num{background:#fff;border-radius:10px;padding:10px 6px;text-align:center;border-top:5px solid #9aa0a6}
+.num .n{display:block;font-size:34px;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
+.num .t{font-size:15px;font-weight:600}
+.num.stop{border-top-color:#c62828}.num.stop .n,.num.stop .t{color:#c62828}
+.num.check{border-top-color:#d9670b}.num.check .n,.num.check .t{color:#b35400}
+.num.log .n,.num.log .t{color:#5f6368}
+h2{font-size:18px;margin:22px 0 8px}
+h2.stop{color:#c62828}h2.check{color:#b35400}h2.log{color:#5f6368}
+.card{background:#fff;border-radius:10px;padding:12px 14px;margin-bottom:10px;border-left:6px solid #9aa0a6}
+.card.stop{border-left-color:#c62828}.card.check{border-left-color:#d9670b}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.tag{display:inline-block;padding:2px 8px;border-radius:999px;font-size:14px;font-weight:700;border:1.5px solid currentColor}
+.tag.stop{color:#fff;background:#c62828;border-color:#c62828}
+.tag.check{color:#b35400;background:#fff4e8}
+.tag.log{color:#5f6368;background:#f1f3f4}
+.tag.inj{color:#1f2328;background:#fff;border-style:dashed}
+.label{font-size:17px;font-weight:700;margin:2px 0 6px}
+.kv{margin:0;font-size:14px;color:#4b5259}
+.kv dt{float:left;clear:left;width:3.5em;color:#6b7280}
+.kv dd{margin:0 0 2px 3.5em;color:#1f2328;overflow-wrap:anywhere}
+.injline{margin:8px 0 0;padding:8px 10px;background:#f6f7f9;border-radius:6px;font-size:14px}
+.sigs{list-style:none;margin:10px 0 0;padding:0}
+.sigs li{padding:8px 0;border-top:1px solid #eceef1;font-size:15px}
+.sigs .h{font-weight:700}
+.sigs .s{font-variant-numeric:tabular-nums}
+.sigs .by{color:#6b7280;font-size:14px}
+.sigs blockquote{margin:4px 0 0;padding:4px 0 4px 10px;border-left:3px solid #d0d4d9;font-size:14px;color:#3b4148;overflow-wrap:anywhere}
+.sigs .detail{display:block;font-size:14px;color:#6b7280;margin-top:2px}
+.cb{margin:10px 0 0;padding:10px 12px;background:#f6f7f9;border-radius:8px}
+.cb .t{font-size:14px;color:#4b5259}
+.cb .p{display:block;font-size:24px;font-weight:700;letter-spacing:0.01em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.act{margin:10px 0 0;font-size:14px;color:#1f2328}
+.none{font-size:15px;color:#6b7280;background:#fff;border-radius:10px;padding:12px 14px}
+footer{margin-top:26px;font-size:14px;color:#5f6368;border-top:1px solid #dfe2e6;padding-top:12px}
+footer p{margin:0 0 4px}
+"""
+
+
+def _e(text) -> str:
+    return html.escape(str(text), quote=True)
+
+
+def _mask(text: str) -> str:
+    return RE_MAIL_PHONE.sub(PHONE_MASK, text or "")
+
+
+STATUS_CLS = {"멈춤": "stop", "확인": "check", "기록": "log"}
+
+
+def _card(m: dict, full: bool) -> str:
+    cls = STATUS_CLS[m["status"]]
+    tag = f"{m['status']} · {m['tier']}" if m["tier"] else m["status"]
+    tags = [f'<span class="tag {cls}">{_e(tag)}</span>']
+    if m["injection"]:
+        tags.append(f'<span class="tag inj">{_e(INJ_TAG)}</span>')
+    parts = [f'<article class="card {cls}">', f'<div class="tags">{"".join(tags)}</div>',
+             f'<div class="label">{_e(m["label"])}</div>',
+             '<dl class="kv">',
+             f'<dt>바이어</dt><dd>{_e(m["buyer_id"])} {_e(m["buyer_name"])}</dd>',
+             f'<dt>파일</dt><dd>{_e(m["file"])}</dd>',
+             f'<dt>제목</dt><dd>{_e(m["subject"])}</dd>',
+             '</dl>']
+    if m["injection"]:
+        parts.append(f'<p class="injline">{_e(INJ_LINE)}</p>')
+    if m["signals"] and (full or m["status"] == "기록"):
+        items = []
+        for s in m["signals"]:
+            if full:
+                detail = f'<span class="detail">{_e(_mask(s["detail"]))}</span>' if s["detail"] else ""
+                items.append(f'<li><span class="h">{_e(s["name"])}</span> · <span class="s">{s["score"]}점</span> · '
+                             f'<span class="by">{_e(s["by"])}</span>'
+                             f'<blockquote>{_e(_mask(s["evidence"]))}</blockquote>{detail}</li>')
+            else:
+                items.append(f'<li><span class="h">{_e(s["name"])}</span> · {s["score"]}점 · '
+                             f'<span class="by">{_e(s["by"])}</span></li>')
+        parts.append(f'<ul class="sigs">{"".join(items)}</ul>')
+    if full:
+        parts.append(f'<div class="cb"><span class="t">콜백 — 등록 번호</span>'
+                     f'<span class="p">{_e(m["callback"])}</span></div>')
+    parts.append(f'<p class="act">{_e(m["action"])}</p>')
+    parts.append("</article>")
+    return "".join(parts)
+
+
+def write_board(path: Path, mails: list[dict], count: dict, engine: str, model: str, new_count: int) -> None:
+    now = datetime.now(KST).strftime("%Y-%m-%d %H:%M")
+    engine_txt = f"AI({model})" if engine == "ai" else "규칙만(--no-ai)"
+    sections = []
+    for status, full in (("멈춤", True), ("확인", True), ("기록", False)):
+        cls = STATUS_CLS[status]
+        group = [m for m in mails if m["status"] == status]
+        title = {"멈춤": "멈춤 · P1", "확인": "확인 · P3", "기록": "기록"}[status]
+        body = "".join(_card(m, full) for m in group) or '<p class="none">해당 메일 없음</p>'
+        sections.append(f'<section><h2 class="{cls}">{title} — {len(group)}통</h2>{body}</section>')
+    doc = f"""<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>오늘의 메일 당번</title>
+<style>{BOARD_CSS}</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<h1>오늘의 메일 당번</h1>
+<p class="org">(가상) 한빛정밀(주) 수출팀 공용 메일함</p>
+<ul class="meta">
+<li>기준 시각 <b>{now} KST</b></li>
+<li>메일 <b>{len(mails)}통</b></li>
+<li>이번에 새로 읽은 메일 <b>{new_count}통</b></li>
+<li>엔진 <b>{_e(engine_txt)}</b></li>
+</ul>
+</header>
+<div class="band">로봇은 답장 · 송금 · 전달을 하지 않습니다</div>
+<div class="nums">
+<div class="num stop"><span class="n">{count['멈춤']}</span><span class="t">멈춤</span></div>
+<div class="num check"><span class="n">{count['확인']}</span><span class="t">확인</span></div>
+<div class="num log"><span class="n">{count['기록']}</span><span class="t">기록</span></div>
+</div>
+{"".join(sections)}
+<footer>
+<p>헤더는 코드 · 본문은 AI · 합산은 코드 · 결정은 사람</p>
+<p>모든 조치는 권고(사람 승인 전)이며, 콜백은 등록 번호로만 합니다.</p>
+<p>점수표는 교육용 가정입니다. 회사 · 바이어 · 메일 · 번호는 모두 가상입니다.</p>
+</footer>
+</div>
+</body>
+</html>
+"""
+    path.write_text(doc, encoding="utf-8")
+
+
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         try:
@@ -319,45 +474,75 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--no-ai", action="store_true", help="AI를 부르지 않고 헤더 + 코드 안전망만으로 판정")
     ap.add_argument("--model", default="sonnet", help="AI 모델 별명(기본 sonnet)")
     args = ap.parse_args(argv)
+    t0 = time.perf_counter()
+    run_at = datetime.now(KST).strftime("%Y-%m-%dT%H:%M:%S%z")
     engine = "no-ai" if args.no_ai else "ai"
     model = "" if args.no_ai else args.model
     out_dir = OUT_NO_AI if args.no_ai else OUT_AI
+    out_dir.mkdir(parents=True, exist_ok=True)
 
     contacts, profiles = read_csv(CONTACTS), read_csv(PROFILE)
     files = sorted((p for d in INBOX if d.is_dir() for p in d.glob("*.eml")), key=lambda p: p.name)
     mails = [load_mail(p, contacts) for p in files]
 
-    answers: list[dict | None] = [None] * len(mails)
-    failed = [False] * len(mails)
+    # 장부(엔진마다 따로) — 장부에 sha256이 없는 메일만 새 메일
+    ledger_path = out_dir / "mail_ledger.json"
+    ledger: dict[str, dict] = json.loads(ledger_path.read_text(encoding="utf-8")) if ledger_path.is_file() else {}
+    new_idx = [i for i, m in enumerate(mails) if m["sha256"] not in ledger]
+
+    answers: dict[int, dict] = {}
+    failed: set[int] = set()
     ai_calls = 0
-    if not args.no_ai and mails:
+    if not args.no_ai and new_idx:
         def call(i: int):
             try:
                 return i, ask_ai(mails[i], profiles, args.model), None
             except Exception as e:   # 로그인 · 한도 · 시간 초과 · 도우미 없음 — 로봇은 멈추지 않는다
                 return i, None, e
         with ThreadPoolExecutor(max_workers=3) as pool:
-            for i, ans, err in pool.map(call, range(len(mails))):
+            for i, ans, err in pool.map(call, new_idx):
                 ai_calls += 1
                 if err is not None:
-                    failed[i] = True
+                    failed.add(i)
                     print(f"  (AI 호출 실패 · {mails[i]['path'].name} — {err})", file=sys.stderr)
                 else:
                     answers[i] = ans
 
-    results = [judge(m, contacts, profiles, engine, model, answers[i], failed[i]) for i, m in enumerate(mails)]
+    results = []
+    for i, m in enumerate(mails):
+        if i in new_idx:
+            r = judge(m, contacts, profiles, engine, model, answers.get(i), i in failed)
+            if i not in failed:                      # AI 호출이 실패한 메일은 장부에 넣지 않는다 — 다음 실행에 다시 묻는다
+                ledger[m["sha256"]] = r
+        else:
+            r = dict(ledger[m["sha256"]])
+            r["file"] = m["path"].name               # 같은 바이트가 다른 이름으로 왔을 때도 지금 이름으로
+        results.append(r)
     count = {s: sum(1 for r in results if r["status"] == s) for s in ("멈춤", "확인", "기록")}
 
-    out_dir.mkdir(parents=True, exist_ok=True)
+    ledger_path.write_text(json.dumps(dict(sorted(ledger.items())), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     risk = {"engine": engine, "model": model, "count": count, "mails": results}
-    (out_dir / "mail_risk.json").write_text(json.dumps(risk, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    risk_bytes = (json.dumps(risk, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    (out_dir / "mail_risk.json").write_bytes(risk_bytes)
     write_triage(out_dir / "mail_triage.md", results)
+    write_board(out_dir / "mail_board.html", results, count, engine, model, new_count=len(new_idx))
+
+    # 실행 기록 — 두 엔진 함께 한 파일 · 처음 만들 때 BOM과 머리 줄
+    log_path = OUT_AI / "mail_log.csv"
+    seconds = f"{time.perf_counter() - t0:.1f}"
+    first = not log_path.is_file()
+    with log_path.open("a", encoding="utf-8-sig" if first else "utf-8", newline="") as f:
+        w = csv.writer(f)
+        if first:
+            w.writerow(["run_at", "engine", "new", "ai_calls", "stop", "check", "log", "seconds"])
+        w.writerow([run_at, engine, len(new_idx), ai_calls, count["멈춤"], count["확인"], count["기록"], seconds])
 
     for r in results:
         nos = ",".join(str(s["no"]) for s in r["signals"]) or "-"
         inj = " · 지시문" if r["injection"] else ""
         print(f"{r['file']} · {r['buyer_id']} · {r['total']}점 · {r['status']} · 신호 {nos}{inj}")
-    print(f"새 메일 {len(results)}통 · AI 호출 {ai_calls}번 · 멈춤 {count['멈춤']} · 확인 {count['확인']} · 기록 {count['기록']}")
+    print(f"새 메일 {len(new_idx)}통 · AI 호출 {ai_calls}번 · 멈춤 {count['멈춤']} · 확인 {count['확인']} · 기록 {count['기록']}")
+    print(f"결과 지문 {hashlib.sha256(risk_bytes).hexdigest()[:12]}")
     return 0
 
 
